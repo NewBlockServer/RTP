@@ -1,0 +1,16 @@
+name: RTP
+version: '1.0-SNAPSHOT'
+main: top.newblock.rTP.RTP
+api-version: '1.21'
+commands:
+  rtp:
+    description: 随机传送到指定世界
+    usage: /rtp <世界名>
+  rtpadmin:
+    description: 管理RTP传送点
+    usage: /rtpadmin <add|remove|removeall|copy> [参数]
+    permission: rtp.admin
+permissions:
+  rtp.admin:
+    description: 允许管理传送点
+    default: op

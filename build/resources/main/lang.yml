@@ -1,0 +1,37 @@
+prefix: '&6NewBlock&7&oRTP &e>> &r'
+
+messages:
+  # 通用
+  no-permission: '&c你没有权限使用此命令。'
+  only-player: '&c只有玩家可以使用此命令。'
+  world-not-exist: '&c世界不存在: %s'
+
+  # RTP 相关
+  rtp-usage: '&c用法: /rtp <世界名称>'
+  rtp-no-waypoints-global: '&c未设置任何传送参考点，请联系管理员。'
+  rtp-no-waypoints-world: '&c在世界 %s 中没有找到可用的传送参考点。'
+  rtp-unsafe: '&c附近没有找到安全的传送点 (地形复杂)，请重试。'
+  rtp-success: '&a传送成功'
+
+  # Admin 相关
+  admin-help:
+    - '&6=== RTP Admin 帮助 ==='
+    - '&e/rtpadmin add <名称> &f- 在脚下添加点'
+    - '&e/rtpadmin remove <名称> &f- 删除指定点'
+    - '&e/rtpadmin removeall &f- 删除该世界所有点'
+    - '&e/rtpadmin copy <源> <目标> &f- 复制并覆盖传送点'
+  admin-add-usage: '&c用法: /rtpadmin add <名称>'
+  admin-add-success: '&a成功添加传送点: &e%s'
+  admin-remove-usage: '&c用法: /rtpadmin remove <名称>'
+  admin-remove-success: '&a已删除传送点: &e%s'
+  admin-remove-not-found: '&c未找到名称为 %s 的传送点。'
+  admin-removeall-usage: '&c用法: /rtpadmin removeall <世界名称>'
+  admin-removeall-success: '&a已成功删除所有参考点。'
+  admin-copy-usage: '&c用法: /rtpadmin copy <源世界> <目标世界>'
+  admin-copy-target-missing: '&c目标世界不存在: %s'
+  admin-copy-success: '&a操作完成！已将 &e%s&a 的 %d 个点覆盖复制到 &e%s'
+  rtp-searching: '&7正在寻找安全坐标并加载地图，请稍候...'
+  rtp-teleporting: '&7已找到安全点，正在加载地形...'
+  rtp-list-header: '&a当前世界可用的传送参考点:'
+  admin-list-header: '&a当前世界参考点列表:'
+  admin-removeall-world-success: '&a已成功删除当前世界的所有参考点。'
