@@ -4,11 +4,10 @@ main: top.newblock.rTP.RTP
 api-version: '1.21'
 commands:
   rtp:
-    description: 随机传送到指定世界
+    description: 随机传送指令
     usage: /rtp <世界名>
   rtpadmin:
-    description: 管理RTP传送点
-    usage: /rtpadmin <add|remove|removeall|copy> [参数]
+    description: RTP管理指令
     permission: rtp.admin
 permissions:
   rtp.admin:

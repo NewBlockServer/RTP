@@ -6,7 +6,6 @@ import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.WorldBorder;
 import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -15,7 +14,6 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -25,7 +23,6 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.StringUtil;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -35,6 +32,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 
 public final class RTP extends JavaPlugin implements CommandExecutor, Listener, TabCompleter {
 
@@ -58,12 +56,7 @@ public final class RTP extends JavaPlugin implements CommandExecutor, Listener, 
         }
 
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("RTP 插件已启动 - 2x2x2 空间安全检测版!");
-    }
-
-    @Override
-    public void onDisable() {
-        invinciblePlayers.clear();
+        getLogger().info("RTP 插件已成功加载！");
     }
 
     private void loadLangConfig() {
@@ -73,33 +66,122 @@ public final class RTP extends JavaPlugin implements CommandExecutor, Listener, 
     }
 
     private void sendMsg(CommandSender sender, String key, Object... args) {
-        String prefix = langConfig.getString("prefix", "&6NewBlock&7&oRTP &e>>&r");
-        String message = langConfig.getString("messages." + key, "&cMissing key: " + key);
+        String prefix = langConfig.getString("prefix", "&6RTP &e>>&r ");
+        String message = langConfig.getString("messages." + key, "&cMissing: " + key);
         if (args.length > 0) message = String.format(message, args);
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', prefix + message));
     }
 
     @EventHandler
     public void onPlayerDamage(EntityDamageEvent event) {
-        if (event.getEntity() instanceof Player) {
-            if (invinciblePlayers.contains(event.getEntity().getUniqueId())) event.setCancelled(true);
+        if (event.getEntity() instanceof Player && invinciblePlayers.contains(event.getEntity().getUniqueId())) {
+            event.setCancelled(true);
         }
     }
 
-    // --- 指令处理 (保持原样) ---
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        // --- 管理指令 ---
         if (command.getName().equalsIgnoreCase("rtpadmin")) {
-            // 管理员逻辑... (为节省篇幅略，逻辑同前)
-            if (!sender.hasPermission("rtp.admin")) { sendMsg(sender, "no-permission"); return true; }
-            if (args.length >= 1 && args[0].equalsIgnoreCase("add") && sender instanceof Player) {
-                getConfig().set("waypoints." + args[1], ((Player) sender).getLocation());
-                saveConfig();
-                sendMsg(sender, "admin-add-success", args[1]);
+            if (!sender.hasPermission("rtp.admin")) {
+                sendMsg(sender, "no-permission");
+                return true;
+            }
+
+            if (args.length == 0) {
+                sender.sendMessage("§6§lRTP 管理员指令帮助:");
+                sender.sendMessage("§e/rtpadmin add [名称] §7- 添加点位 (不填名称则自动生成)");
+                sender.sendMessage("§e/rtpadmin del <名称] §7- 删除指定点位");
+                sender.sendMessage("§e/rtpadmin delworld <世界> §7- 删除该世界所有点位");
+                sender.sendMessage("§e/rtpadmin copy <源世界> <目标世界> §7- 复制点位坐标");
+                sender.sendMessage("§e/rtpadmin reload §7- 重载配置文件");
+                return true;
+            }
+
+            String sub = args[0].toLowerCase();
+
+            switch (sub) {
+                case "add":
+                    if (!(sender instanceof Player)) { sendMsg(sender, "only-player"); return true; }
+                    Player p = (Player) sender;
+                    Location loc = p.getLocation();
+                    String pointName;
+
+                    // 如果没填参数，自动生成 X_Y_Z 格式的名称
+                    if (args.length < 2) {
+                        pointName = loc.getBlockX() + "_" + loc.getBlockY() + "_" + loc.getBlockZ();
+                    } else {
+                        pointName = args[1];
+                    }
+
+                    getConfig().set("waypoints." + pointName, loc);
+                    saveConfig();
+                    sendMsg(sender, "admin-add-success", pointName);
+                    break;
+
+                case "del":
+                    if (args.length < 2) { sender.sendMessage("§c用法: /rtpadmin del <名称>"); return true; }
+                    if (getConfig().contains("waypoints." + args[1])) {
+                        getConfig().set("waypoints." + args[1], null);
+                        saveConfig();
+                        sender.sendMessage("§a成功删除点位: " + args[1]);
+                    } else {
+                        sender.sendMessage("§c点位 " + args[1] + " 不存在");
+                    }
+                    break;
+
+                case "delworld":
+                    if (args.length < 2) { sender.sendMessage("§c用法: /rtpadmin delworld <世界>"); return true; }
+                    ConfigurationSection ds = getConfig().getConfigurationSection("waypoints");
+                    if (ds != null) {
+                        int count = 0;
+                        for (String key : ds.getKeys(false)) {
+                            Location l = ds.getLocation(key);
+                            if (l != null && l.getWorld().getName().equalsIgnoreCase(args[1])) {
+                                getConfig().set("waypoints." + key, null);
+                                count++;
+                            }
+                        }
+                        saveConfig();
+                        sender.sendMessage("§a已清理世界 " + args[1] + " 的 " + count + " 个点位");
+                    }
+                    break;
+
+                case "copy":
+                    if (args.length < 3) { sender.sendMessage("§c用法: /rtpadmin copy <源世界> <目标世界>"); return true; }
+                    World targetW = Bukkit.getWorld(args[2]);
+                    if (targetW == null) { sender.sendMessage("§c目标世界不存在"); return true; }
+                    ConfigurationSection cs = getConfig().getConfigurationSection("waypoints");
+                    if (cs != null) {
+                        int count = 0;
+                        for (String key : cs.getKeys(false)) {
+                            Location l = cs.getLocation(key);
+                            if (l != null && l.getWorld().getName().equalsIgnoreCase(args[1])) {
+                                Location nl = l.clone();
+                                nl.setWorld(targetW);
+                                getConfig().set("waypoints." + key + "_" + targetW.getName(), nl);
+                                count++;
+                            }
+                        }
+                        saveConfig();
+                        sender.sendMessage("§a已将 " + count + " 个点位复制到 " + args[2]);
+                    }
+                    break;
+
+                case "reload":
+                    reloadConfig();
+                    loadLangConfig();
+                    sender.sendMessage("§a配置重载成功！");
+                    break;
+
+                default:
+                    sender.sendMessage("§c未知子指令。输入 /rtpadmin 查看帮助。");
+                    break;
             }
             return true;
         }
 
+        // --- 玩家指令 ---
         if (command.getName().equalsIgnoreCase("rtp")) {
             if (!(sender instanceof Player)) { sendMsg(sender, "only-player"); return true; }
             Player player = (Player) sender;
@@ -118,22 +200,21 @@ public final class RTP extends JavaPlugin implements CommandExecutor, Listener, 
 
         List<Location> waypoints = new ArrayList<>();
         for (String key : section.getKeys(false)) {
-            Location loc = getConfig().getLocation("waypoints." + key);
-            if (loc != null && loc.getWorld().getName().equals(world.getName())) waypoints.add(loc);
+            Location loc = section.getLocation(key);
+            if (loc != null && loc.getWorld().getName().equals(world.getName())) {
+                waypoints.add(loc);
+            }
         }
 
         if (waypoints.isEmpty()) { sendMsg(player, "rtp-no-waypoints-world", world.getName()); return; }
 
         Location center = waypoints.get(random.nextInt(waypoints.size()));
         sendMsg(player, "rtp-searching");
-        findSafeLocationAsync(player, center, 40); // 空间检测较严，增加尝试次数
+        findSafeLocationAsync(player, center, 60);
     }
 
     private void findSafeLocationAsync(Player player, Location center, int attemptsLeft) {
-        if (attemptsLeft <= 0) {
-            sendMsg(player, "rtp-unsafe");
-            return;
-        }
+        if (attemptsLeft <= 0) { sendMsg(player, "rtp-unsafe"); return; }
 
         Location randomLoc = generateRandomXZ(center, 5, 25);
         World world = center.getWorld();
@@ -144,19 +225,15 @@ public final class RTP extends JavaPlugin implements CommandExecutor, Listener, 
         }
 
         world.getChunkAtAsync(randomLoc).thenAccept(chunk -> {
-            // 1. 从参考点高度上下探测
-            int startY = Math.min(world.getMaxHeight() - 3, (int)center.getY() + 10);
-            int minY = Math.max(world.getMinHeight() + 1, (int)center.getY() - 10);
+            // --- 严格高度检测 +-3 ---
+            int centerY = (int) center.getY();
+            int startY = Math.min(world.getMaxHeight() - 3, centerY + 3);
+            int minY = Math.max(world.getMinHeight() + 1, centerY - 3);
 
             Location foundLoc = null;
-
             for (int y = startY; y >= minY; y--) {
                 Block ground = world.getBlockAt(randomLoc.getBlockX(), y, randomLoc.getBlockZ());
-
-                // 2. 地面必须坚实且不是危险块
                 if (ground.getType().isSolid() && !isUnsafeGround(ground.getType())) {
-
-                    // 3. 核心改进：检测 2x2x2 的空间是否全部通畅
                     if (is2x2x2AreaClear(ground.getRelative(0, 1, 0))) {
                         foundLoc = ground.getLocation().add(0.5, 1.1, 0.5);
                         break;
@@ -172,19 +249,12 @@ public final class RTP extends JavaPlugin implements CommandExecutor, Listener, 
         });
     }
 
-    /**
-     * 检测以 startBlock 为左下角起点的 2x2(水平) x 2(垂直) 区域是否通畅
-     */
     private boolean is2x2x2AreaClear(Block startBlock) {
-        // 检查 8 个方块 (x, x+1 | z, z+1 | y, y+1)
         for (int x = 0; x <= 1; x++) {
             for (int z = 0; z <= 1; z++) {
                 for (int y = 0; y <= 1; y++) {
                     Block check = startBlock.getRelative(x, y, z);
-                    // 必须是可通行的（空气、草、花等），且不能是液体
-                    if (!check.isPassable() || check.isLiquid()) {
-                        return false;
-                    }
+                    if (!check.isPassable() || check.isLiquid()) return false;
                 }
             }
         }
@@ -193,18 +263,10 @@ public final class RTP extends JavaPlugin implements CommandExecutor, Listener, 
 
     private boolean isUnsafeGround(Material m) {
         String name = m.name();
-        return name.contains("LEAVES") ||   // 排除叶子
-                name.contains("FENCE") ||    // 排除栅栏
-                name.contains("WALL") ||     // 排除墙
-                name.contains("GLASS_PANE") || // 排除玻璃板
-                name.contains("STAIRS") ||   // 排除楼梯
-                name.contains("SLAB") ||     // 排除半砖
-                m == Material.MAGMA_BLOCK ||
-                m == Material.CACTUS ||
-                m == Material.FIRE ||
-                m == Material.LAVA ||
-                m == Material.WATER ||
-                m == Material.OAK_TRAPDOOR;
+        return name.contains("LEAVES") || name.contains("FENCE") || name.contains("WALL") ||
+                name.contains("GLASS_PANE") || name.contains("STAIRS") || name.contains("SLAB") ||
+                m == Material.MAGMA_BLOCK || m == Material.CACTUS || m == Material.FIRE ||
+                m == Material.LAVA || m == Material.WATER;
     }
 
     private void performTeleport(Player player, Location target) {
@@ -227,34 +289,9 @@ public final class RTP extends JavaPlugin implements CommandExecutor, Listener, 
                     if (!player.isOnline()) return;
                     player.teleport(target);
                     giveInvincibility(player);
-
-                    // 刷新渲染
-                    player.hidePlayer(RTP.this, player);
-                    player.showPlayer(RTP.this, player);
-                    refreshEntitiesAround(player);
                 }
             }.runTask(RTP.this);
         });
-    }
-
-    private void refreshEntitiesAround(Player player) {
-        Chunk centerChunk = player.getLocation().getChunk();
-        int radius = 8;
-        World world = player.getWorld();
-        for (int x = centerChunk.getX() - radius; x <= centerChunk.getX() + radius; x++) {
-            for (int z = centerChunk.getZ() - radius; z <= centerChunk.getZ() + radius; z++) {
-                if (world.isChunkLoaded(x, z)) {
-                    for (Entity entity : world.getChunkAt(x, z).getEntities()) {
-                        if (entity.equals(player)) continue;
-                        player.hideEntity(RTP.this, entity);
-                        new BukkitRunnable() {
-                            @Override
-                            public void run() { if (player.isOnline() && entity.isValid()) player.showEntity(RTP.this, entity); }
-                        }.runTaskLater(RTP.this, 2L);
-                    }
-                }
-            }
-        }
     }
 
     private void giveInvincibility(Player player) {
@@ -275,7 +312,34 @@ public final class RTP extends JavaPlugin implements CommandExecutor, Listener, 
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        // Tab补全逻辑 (略)
-        return null;
+        if (!sender.hasPermission("rtp.admin") && command.getName().equalsIgnoreCase("rtpadmin")) return Collections.emptyList();
+
+        if (command.getName().equalsIgnoreCase("rtp")) {
+            if (args.length == 1) {
+                return StringUtil.copyPartialMatches(args[0],
+                        Bukkit.getWorlds().stream().map(World::getName).collect(Collectors.toList()), new ArrayList<>());
+            }
+        }
+
+        if (command.getName().equalsIgnoreCase("rtpadmin")) {
+            if (args.length == 1) {
+                return StringUtil.copyPartialMatches(args[0], Arrays.asList("add", "del", "delworld", "copy", "reload"), new ArrayList<>());
+            }
+            if (args.length == 2) {
+                if (args[0].equalsIgnoreCase("del")) {
+                    ConfigurationSection s = getConfig().getConfigurationSection("waypoints");
+                    if (s != null) return StringUtil.copyPartialMatches(args[1], new ArrayList<>(s.getKeys(false)), new ArrayList<>());
+                }
+                if (args[0].equalsIgnoreCase("delworld") || args[0].equalsIgnoreCase("copy")) {
+                    return StringUtil.copyPartialMatches(args[1],
+                            Bukkit.getWorlds().stream().map(World::getName).collect(Collectors.toList()), new ArrayList<>());
+                }
+            }
+            if (args.length == 3 && args[0].equalsIgnoreCase("copy")) {
+                return StringUtil.copyPartialMatches(args[2],
+                        Bukkit.getWorlds().stream().map(World::getName).collect(Collectors.toList()), new ArrayList<>());
+            }
+        }
+        return Collections.emptyList();
     }
 }
